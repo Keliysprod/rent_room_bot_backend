@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -12,9 +13,11 @@ from app.api.routes.uploads import router as uploads_router
 from app.core.config import get_settings
 from app.core.database import init_models
 from app.core.exceptions import register_exception_handlers
+from app.bot_runner import start_bot  # 👈 добавили
 
 app = FastAPI(title="RentRoom API")
 
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -24,20 +27,30 @@ app.add_middleware(
 )
 
 settings = get_settings()
+
+# создаём папку uploads если нет
 Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
+
+# подключаем статические файлы
 app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
 
 templates = Jinja2Templates(directory="app/web")
 
+# подключаем роутеры
 app.include_router(properties_router)
 app.include_router(uploads_router)
 app.include_router(auth_router)
+
 register_exception_handlers(app)
 
 
 @app.on_event("startup")
 async def startup_event() -> None:
+    # создаём таблицы
     await init_models()
+
+    # запускаем Telegram бота в фоне
+    asyncio.create_task(start_bot())
 
 
 @app.get("/miniapp", response_class=HTMLResponse)
